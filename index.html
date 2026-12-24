@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10251b">
+<title>Rally Run</title>
+<style>
+:root{color-scheme:dark;--panel:rgba(9,19,15,.88);--lime:#b7ef45;--muted:#b7c4b8}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10251b;font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh}
+.overlay{position:fixed;inset:0;display:grid;place-items:center;padding:22px;background:linear-gradient(180deg,rgba(0,0,0,.24),rgba(0,0,0,.66));}
+.panel{width:min(440px,100%);padding:26px 24px;border:1px solid rgba(255,255,255,.17);border-radius:22px;background:var(--panel);box-shadow:0 18px 70px #0008;text-align:center;backdrop-filter:blur(12px)}
+h1{margin:0 0 5px;font-size:clamp(34px,10vw,52px);font-style:italic;letter-spacing:-2px;color:#f4f7ed;text-transform:uppercase}
+.kicker{font-size:11px;letter-spacing:4px;color:var(--lime);font-weight:800;text-transform:uppercase}
+p{color:var(--muted);line-height:1.5;font-size:14px;margin:14px 0 20px}
+button{border:0;border-radius:13px;padding:14px 18px;font:800 15px system-ui;cursor:pointer}
+.primary{width:100%;background:var(--lime);color:#152313;box-shadow:0 5px 0 #668b1d}
+.secondary{width:100%;margin-top:12px;background:#ffffff13;color:white;border:1px solid #ffffff24}
+.row{display:flex;gap:10px;margin-top:12px}.row button{flex:1}
+.hidden{display:none!important}.instructions{text-align:left}.instructions li{margin:9px 0;color:#d4dfd4;font-size:14px}
+.hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 4px #000b;padding:env(safe-area-inset-top) 16px 14px}
+.hudtop{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.metric{background:#07120dcc;border:1px solid #ffffff22;border-radius:12px;padding:8px 11px;min-width:85px}
+.metric small{display:block;color:#aab8aa;font-size:9px;letter-spacing:1.5px;font-weight:800}
+.metric strong{font-size:20px;font-variant-numeric:tabular-nums}
+.damagebox{position:absolute;left:16px;right:16px;top:78px;height:7px;border-radius:9px;background:#07120d99;overflow:hidden;border:1px solid #ffffff33}
+#damageBar{height:100%;width:0;background:linear-gradient(90deg,#f6d84a,#ff6c38,#e52b35);transition:width .1s}
+#countdown{position:fixed;inset:0;display:grid;place-items:center;font-size:clamp(90px,25vw,160px);font-weight:1000;font-style:italic;color:white;text-shadow:0 8px 30px #000;pointer-events:none}
+#toast{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#07120dcc;color:white;border:1px solid #ffffff30;padding:9px 14px;border-radius:99px;font-size:12px;white-space:nowrap;pointer-events:none}
+@media(min-width:700px){.damagebox{top:86px;left:24px;right:24px}.hud{padding:20px 24px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud" class="hud hidden">
+ <div class="hudtop">
+  <div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div>
+  <div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div>
+  <div class="metric"><small>POÄNG</small><strong id="score">0</strong></div>
+ </div>
+ <div class="damagebox"><div id="damageBar"></div></div>
+</div>
+<div id="countdown" class="hidden"></div>
+<div id="toast" class="hidden">Håll dig på asfalten!</div>
+<div id="menu" class="overlay">
+ <div class="panel">
+  <div class="kicker">Endless asphalt challenge</div><h1>Rally Run</h1>
+  <p>Håll bilen på vägen. Bygg fart, samla poäng och undvik gräset.</p>
+  <button id="startBtn" class="primary">STARTA SPELET</button>
+  <button id="instructionsBtn" class="secondary">INSTRUKTIONER</button>
+ </div>
+</div>
+<div id="instructions" class="overlay hidden">
+ <div class="panel instructions">
+  <div class="kicker">Så spelar du</div><h1 style="font-size:34px">Kontroll</h1>
+  <ul>
+   <li><b>Styr:</b> Håll fingret på skärmen. Bilen svänger mot fingrets position.</li>
+   <li><b>Fart:</b> Håll dig mitt på asfalten för att gradvis öka hastigheten.</li>
+   <li><b>Kant:</b> Kör nära vägkanten så tappar du fart.</li>
+   <li><b>Gräs:</b> Kör utanför asfalten och bilen tar skada. För mycket skada ger game over.</li>
+   <li><b>Poäng:</b> Du får poäng för körd sträcka. Högre fart ger fler poäng per meter.</li>
+  </ul>
+  <button id="backBtn" class="primary">TILLBAKA</button>
+ </div>
+</div>
+<div id="gameover" class="overlay hidden">
+ <div class="panel">
+  <div class="kicker">Rally Run</div><h1>Game over</h1>
+  <p id="finalStats">Du körde 0 meter.</p>
+  <button id="retryBtn" class="primary">KÖR IGEN</button>
+  <button id="homeBtn" class="secondary">HUVUDMENY</button>
+ </div>
+</div>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1,raf=0,last=0,state='menu',time=0,distance=0,score=0,damage=0,speed=0;
+let roadX=0,roadV=0,roadWidth=220,curve=0,curveTarget=0,curveTimer=0,widthTarget=220;
+let playerX=0,targetX=0,steer=0,pointerDown=false,pointerX=0,pointerY=0;
+let audio=null,musicTimer=null,engineOsc=null,engineGain=null,noiseGain=null,lastEdgeSound=0;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=Math.floor(W*dpr);canvas.height=Math.floor(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);roadX=W/2;playerX=W/2;targetX=W/2;roadWidth=Math.min(W*.58,270);widthTarget=roadWidth}
+addEventListener('resize',resize);resize();
+function audioStart(){
+ if(audio)return;
+ try{
+  audio=new (window.AudioContext||window.webkitAudioContext)();
+  const master=audio.createGain();master.gain.value=.22;master.connect(audio.destination);
+  engineOsc=audio.createOscillator();engineOsc.type='sawtooth';engineGain=audio.createGain();engineGain.gain.value=.0001;engineOsc.connect(engineGain);engineGain.connect(master);engineOsc.start();
+  const buffer=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),data=buffer.getChannelData(0);
+  for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+  const noise=audio.createBufferSource();noise.buffer=buffer;noise.loop=true;const filter=audio.createBiquadFilter();filter.type='lowpass';filter.frequency.value=500;noiseGain=audio.createGain();noiseGain.gain.value=.0001;noise.connect(filter);filter.connect(noiseGain);noiseGain.connect(master);noise.start();
+  // Enkel syntetisk bakgrundsmusik, startas efter användarens tryck.
+  const notes=[110,138.59,164.81,138.59,123.47,146.83,174.61,146.83];let n=0;
+  musicTimer=setInterval(()=>{if(!audio||audio.state!=='running')return;const o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.value=notes[n++%notes.length];g.gain.setValueAtTime(.0001,audio.currentTime);g.gain.exponentialRampToValueAtTime(.045,audio.currentTime+.04);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.42);o.connect(g);g.connect(master);o.start();o.stop(audio.currentTime+.45)},300);
+ }catch(e){audio=null}
+}
+function tone(freq=150,dur=.12,type='square',vol=.08){if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(vol,audio.currentTime);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+dur);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur)}
+function updateAudio(){if(!audio)return;const t=audio.currentTime;engineOsc.frequency.setTargetAtTime(55+speed*2.15+Math.abs(steer)*18,t,.08);engineGain.gain.setTargetAtTime(.012+speed/1700,t,.1);noiseGain.gain.setTargetAtTime((Math.abs(steer)*.012)+(damage>0?.006:0),t,.1)}
+function startGame(){audioStart();if(audio&&audio.state==='suspended')audio.resume();$('menu').classList.add('hidden');$('instructions').classList.add('hidden');$('gameover').classList.add('hidden');$('hud').classList.remove('hidden');reset();state='countdown';let c=3;$('countdown').textContent=c;$('countdown').classList.remove('hidden');const tick=()=>{c--;if(c>0){$('countdown').textContent=c;tone(500,.12)}else if(c===0){$('countdown').textContent='KÖR!';tone(850,.25,'sine')}else{$('countdown').classList.add('hidden');state='playing';last=performance.now();raf=requestAnimationFrame(loop);return}setTimeout(tick,800)};tone(500,.12);setTimeout(tick,800)}
+function reset(){time=0;distance=0;score=0;damage=0;speed=70;curve=0;curveTarget=0;curveTimer=0;roadX=W/2;roadWidth=Math.min(W*.58,270);widthTarget=roadWidth;playerX=W/2;targetX=W/2;steer=0;pointerDown=false;updateHud()}
+function updateHud(){$('distance').textContent=Math.floor(distance)+' m';$('speed').textContent=Math.round(speed);$('score').textContent=Math.floor(score);$('damageBar').style.width=damage+'%'}
+function roadAt(y){const rel=(y-H*.42)/(H*.58);return roadX+curve*rel*rel*H*.62}
+function update(dt){
+ time+=dt;curveTimer-=dt;
+ if(curveTimer<=0){curveTarget=(Math.random()-.5)*Math.min(W*.78,330);widthTarget=W*(.38+Math.random()*.25);curveTimer=2.8+Math.random()*4}
+ curve+=(curveTarget-curve)*Math.min(1,dt*.48);roadWidth+=(widthTarget-roadWidth)*Math.min(1,dt*.18);
+ roadX+=curve*dt*.25;roadX=clamp(roadX,W*.18,W*.82);
+ const desired=pointerDown?pointerX:playerX;
+ targetX=pointerDown?clamp(desired,W*.04,W*.96):playerX;
+ const dx=targetX-playerX;steer=clamp(dx/(W*.18),-1,1);playerX+=dx*Math.min(1,dt*4.5);
+ const roadCenter=roadAt(H*.78),half=roadWidth/2;
+ const lateral=Math.abs(playerX-roadCenter),onRoad=lateral<half-15,edge=lateral<half+14;
+ if(onRoad){speed=Math.min(220,speed+dt*5.2)}else if(edge){speed=Math.max(48,speed-dt*10);if(time-lastEdgeSound>1.1){tone(95,.1,'sawtooth',.045);lastEdgeSound=time}}else{speed=Math.max(35,speed-dt*18);damage=Math.min(100,damage+dt*(6+speed/35));if(Math.floor(time*2)%2===0&&time-lastEdgeSound>.65){tone(65,.18,'sawtooth',.07);lastEdgeSound=time}}
+ if(edge&&!onRoad)damage=Math.min(100,damage+dt*1.6);
+ const meters=speed/3.6*dt;distance+=meters;score+=meters*(.7+speed/100);
+ updateHud();updateAudio();
+ if(damage>=100){endGame();return}
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ // Grass field with subtle texture
+ ctx.fillStyle='#26733c';ctx.fillRect(0,0,W,H);
+ const grd=ctx.createLinearGradient(0,0,W,H);grd.addColorStop(0,'#2c8044');grd.addColorStop(1,'#174c30');ctx.fillStyle=grd;ctx.fillRect(0,0,W,H);
+ ctx.globalAlpha=.13;ctx.strokeStyle='#b8d28a';ctx.lineWidth=1;
+ for(let i=0;i<42;i++){let x=(i*97+time*speed*1.8)%(W+40)-20,y=(i*173+time*speed*3.2)%(H+20)-10;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+8,y-13);ctx.stroke()}ctx.globalAlpha=1;
+ const top=-H*.08,bottom=H*1.1,steps=32;let left=[],right=[];
+ for(let i=0;i<=steps;i++){let y=top+(bottom-top)*i/steps,c=roadAt(y),hw=roadWidth/2*(.78+.22*i/steps);left.push([c-hw,y]);right.push([c+hw,y])}
+ function polygon(points,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);for(let p of points.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.fill()}
+ polygon([...left,...right.reverse()],'#292d30');
+ // Shoulder and red-white rally kerbs
+ for(let side of [-1,1])for(let i=0;i<steps;i++){
+  const a=left[i],b=left[i+1],c=right[steps-i],d=right[steps-i-1];
+  let p1,p2;if(side<0){p1=a;p2=b}else{p1=d;p2=c}
+  const strip=7;
+  ctx.strokeStyle=(i%2===0)?'#f2f0e8':'#d73535';ctx.lineWidth=strip;ctx.beginPath();ctx.moveTo(...p1);ctx.lineTo(...p2);ctx.stroke();
+ }
+ // Centre dashed line
+ ctx.strokeStyle='#e7e6d9';ctx.lineWidth=3;ctx.setLineDash([22,23]);ctx.lineDashOffset=-(time*speed*.9)%45;ctx.beginPath();for(let i=0;i<=steps;i++){const p=[(left[i][0]+right[steps-i][0])/2,left[i][1]];if(i===0)ctx.moveTo(...p);else ctx.lineTo(...p)}ctx.stroke();ctx.setLineDash([]);
+ // Asphalt subtle grain
+ ctx.globalAlpha=.12;ctx.fillStyle='#d5d8d1';for(let i=0;i<70;i++){let x=(i*83+time*speed*2)%(W),y=(i*127+time*speed*4)%(H);ctx.fillRect(x,y,2,2)}ctx.globalAlpha=1;
+ drawCar(W/2,H*.76);
+ // small steering reticle
+ if(pointerDown){ctx.strokeStyle='#ffffff88';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(pointerX,pointerY,12,0,Math.PI*2);ctx.stroke()}
+}
+function drawCar(x,y){
+ ctx.save();ctx.translate(x,y);ctx.rotate(steer*.28);
+ // shadow
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(3,8,15,28,0,0,Math.PI*2);ctx.fill();
+ // wheels
+ ctx.fillStyle='#111';ctx.fillRect(-15,-18,6,16);ctx.fillRect(9,-18,6,16);ctx.fillRect(-15,12,6,15);ctx.fillRect(9,12,6,15);
+ // body silhouette
+ ctx.fillStyle='#c9d6d5';ctx.beginPath();ctx.moveTo(0,-31);ctx.quadraticCurveTo(13,-27,14,-13);ctx.lineTo(13,21);ctx.quadraticCurveTo(0,31,-13,21);ctx.lineTo(-14,-13);ctx.quadraticCurveTo(-13,-27,0,-31);ctx.fill();
+ ctx.fillStyle='#d52d32';ctx.beginPath();ctx.moveTo(0,-29);ctx.lineTo(10,-17);ctx.lineTo(11,17);ctx.lineTo(0,25);ctx.lineTo(-11,17);ctx.lineTo(-10,-17);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#172c3a';ctx.beginPath();ctx.moveTo(-8,-14);ctx.lineTo(8,-14);ctx.lineTo(7,2);ctx.lineTo(-7,2);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#83c6d6';ctx.fillRect(-7,-12,14,2);ctx.fillStyle='#f6e8c1';ctx.fillRect(-9,-25,5,3);ctx.fillRect(4,-25,5,3);
+ ctx.fillStyle='#fff';ctx.font='bold 7px system-ui';ctx.textAlign='center';ctx.fillText('R',0,14);
+ ctx.restore();
+}
+function loop(now){if(state!=='playing')return;const dt=Math.min(.04,(now-last)/1000||.016);last=now;update(dt);draw();if(state==='playing')raf=requestAnimationFrame(loop)}
+function endGame(){state='over';cancelAnimationFrame(raf);$('hud').classList.add('hidden');$('finalStats').textContent=`Sträcka: ${Math.floor(distance)} m · Poäng: ${Math.floor(score)} · Maxfart: ${Math.round(speed)} km/h`;$('gameover').classList.remove('hidden');tone(70,.5,'sawtooth',.1)}
+function renderIdle(){draw();if(state==='menu'||state==='instructions'||state==='over')raf=requestAnimationFrame(renderIdle)}
+canvas.addEventListener('pointerdown',e=>{if(state!=='playing')return;pointerDown=true;pointerX=e.clientX;pointerY=e.clientY;canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointermove',e=>{if(pointerDown){pointerX=e.clientX;pointerY=e.clientY}});
+function release(){pointerDown=false}canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
+$('startBtn').onclick=startGame;$('retryBtn').onclick=startGame;$('instructionsBtn').onclick=()=>{$('menu').classList.add('hidden');$('instructions').classList.remove('hidden')};$('backBtn').onclick=()=>{$('instructions').classList.add('hidden');$('menu').classList.remove('hidden')};$('homeBtn').onclick=()=>{$('gameover').classList.add('hidden');$('menu').classList.remove('hidden');state='menu'};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&audio)audio.suspend();else if(audio&&state==='playing')audio.resume()});
+draw();renderIdle();
+})();
+</script>
+</body>
+</html>
