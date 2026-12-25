@@ -14,7 +14,7 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 <canvas id="game"></canvas>
 <div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
 <div id="countdown" class="hidden"></div>
-<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.7</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
+<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.8</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
 <div id="instructions" class="overlay hidden"><div class="panel"><h1 style="font-size:34px">Kontroll</h1><p>Håll fingret framför bilen i önskad körriktning. Bilen följer fingrets riktning och rör sig alltid framåt. Asfalt bygger fart, vägkanten sänker farten och gräs sänker farten snabbare samt ger skada. 100 % skada avslutar spelet.</p><button id="back" class="primary">TILLBAKA</button></div></div>
 <div id="over" class="overlay hidden"><div class="panel"><h1>Game over</h1><p id="result"></p><button id="retry" class="primary">KÖR IGEN</button><button id="home" class="secondary">HUVUDMENY</button></div></div>
 <script>
@@ -62,7 +62,8 @@ function update(dt){elapsed+=dt;if(steerActive)pointerDirection();let delta=Math
 const v=speed/3.6*2.6;px+=Math.sin(angle)*v*dt;py+=Math.cos(angle)*v*dt;
 const road=nearestRoad(px,py),roadOffset=road?road.distance:Infinity,half=road?road.w:0,onRoad=roadOffset<half-13,nearEdge=roadOffset<half+28;
 if(onRoad)speed=Math.min(2250,speed+dt*48);else if(nearEdge)speed=Math.max(180,speed-dt*90);else{speed=Math.max(140,speed-dt*150);damage=Math.min(100,damage+dt*(8+speed/30))}
-if(nearEdge&&!onRoad)damage=Math.min(100,damage+dt*1.6);\nspeed=Math.max(140,speed-turnRate*dt*105);
+if(nearEdge&&!onRoad)damage=Math.min(100,damage+dt*1.6);
+speed=Math.max(140,speed-turnRate*dt*105);
 const metres=v*dt;dist+=metres;score+=metres*(.7+speed/100);hud();
 if(audio&&audio.state==='running'){const t=audio.currentTime;engine.frequency.setTargetAtTime(38+speed*.32+Math.sin(elapsed*2.1)*5,t,.12);engineGain.gain.setTargetAtTime(.009+speed/2600,t,.14);noiseGain.gain.setTargetAtTime((onRoad?0:.012)+(!onRoad&&nearEdge?.006:0),t,.1)}
 if(damage>=100)endGame()}
