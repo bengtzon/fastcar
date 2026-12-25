@@ -14,7 +14,7 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 <canvas id="game"></canvas>
 <div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
 <div id="countdown" class="hidden"></div>
-<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.8</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
+<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.9</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
 <div id="instructions" class="overlay hidden"><div class="panel"><h1 style="font-size:34px">Kontroll</h1><p>Håll fingret framför bilen i önskad körriktning. Bilen följer fingrets riktning och rör sig alltid framåt. Asfalt bygger fart, vägkanten sänker farten och gräs sänker farten snabbare samt ger skada. 100 % skada avslutar spelet.</p><button id="back" class="primary">TILLBAKA</button></div></div>
 <div id="over" class="overlay hidden"><div class="panel"><h1>Game over</h1><p id="result"></p><button id="retry" class="primary">KÖR IGEN</button><button id="home" class="secondary">HUVUDMENY</button></div></div>
 <script>
@@ -48,6 +48,18 @@ function buildTrack(){track.length=0;let x=0,y=0,curvature=0,phase=0;
  }
 }
 buildTrack();let nearestTrackIndex=0;
+// Trees are fixed objects in world coordinates, placed sparsely beyond both road edges.
+const trees=[];
+function buildTrees(){
+ trees.length=0;let seed=73129;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+ for(let i=18;i<track.length-8;i+=5){
+  if(rnd()>.31)continue;
+  const p=track[i],a=track[i-2],b=track[i+2],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+  const side=rnd()<.5?-1:1,offset=p.w+100+rnd()*95;
+  trees.push({x:p.x+nx*offset*side,y:p.y+ny*offset*side,r:25+rnd()*9,h:54+rnd()*28});
+ }
+}
+buildTrees();
 function nearestRoad(x,y){let best=Infinity,bestPoint=null,bestIndex=nearestTrackIndex;const lo=Math.max(0,nearestTrackIndex-120),hi=Math.min(track.length-2,nearestTrackIndex+260);
  for(let i=lo;i<=hi;i++){const a=track[i],b=track[i+1],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy),0,1),qx=a.x+dx*t,qy=a.y+dy*t,dd=(x-qx)**2+(y-qy)**2;if(dd<best){best=dd;bestPoint={x:qx,y:qy,w:lerp(a.w,b.w,t),distance:Math.sqrt(dd)};bestIndex=i}}
  nearestTrackIndex=bestIndex;return bestPoint;}
@@ -58,12 +70,14 @@ function hud(){$('distance').textContent=Math.floor(dist)+' m';$('speed').textCo
 function reset(){elapsed=dist=score=damage=0;speed=225;px=0;py=0;angle=targetAngle=0;steerActive=false;nearestTrackIndex=0;hud()}
 function begin(){stopAudio();audioStart();if(audio?.state==='suspended')audio.resume();reset();$('menu').classList.add('hidden');$('instructions').classList.add('hidden');$('over').classList.add('hidden');$('hud').classList.remove('hidden');state='countdown';let n=3;$('countdown').textContent=n;$('countdown').classList.remove('hidden');function tick(){n--;if(n>0){$('countdown').textContent=n;tone(500)}else if(n===0){$('countdown').textContent='KÖR!';tone(850)}else{$('countdown').classList.add('hidden');state='playing';last=performance.now();raf=requestAnimationFrame(loop);return}setTimeout(tick,650)}tone(500);setTimeout(tick,650)}
 function pointerDirection(){const cx=W/2,cy=H*carScreenY,dx=pointerX-cx,dy=pointerY-cy;if(Math.hypot(dx,dy)>18)targetAngle=Math.atan2(dx,-dy)}
-function update(dt){elapsed+=dt;if(steerActive)pointerDirection();let delta=Math.atan2(Math.sin(targetAngle-angle),Math.cos(targetAngle-angle));const turnRate=Math.abs(delta)/Math.max(dt,.001);angle+=delta*Math.min(1,dt*5.2);
+function update(dt){elapsed+=dt;if(steerActive)pointerDirection();let delta=Math.atan2(Math.sin(targetAngle-angle),Math.cos(targetAngle-angle));const turnSeverity=clamp((Math.abs(delta)-Math.PI/2)/(Math.PI/2),0,1);angle+=delta*Math.min(1,dt*5.2);
 const v=speed/3.6*2.6;px+=Math.sin(angle)*v*dt;py+=Math.cos(angle)*v*dt;
 const road=nearestRoad(px,py),roadOffset=road?road.distance:Infinity,half=road?road.w:0,onRoad=roadOffset<half-13,nearEdge=roadOffset<half+28;
 if(onRoad)speed=Math.min(2250,speed+dt*48);else if(nearEdge)speed=Math.max(180,speed-dt*90);else{speed=Math.max(140,speed-dt*150);damage=Math.min(100,damage+dt*(8+speed/30))}
 if(nearEdge&&!onRoad)damage=Math.min(100,damage+dt*1.6);
-speed=Math.max(140,speed-turnRate*dt*105);
+// Little or no braking below 90 degrees; progressive braking on sharper turns.
+speed=Math.max(140,speed-dt*220*turnSeverity*turnSeverity);
+for(const tree of trees){const dx=px-tree.x,dy=py-tree.y;if(dx*dx+dy*dy<(tree.r+17)*(tree.r+17)){endGame('tree');return}}
 const metres=v*dt;dist+=metres;score+=metres*(.7+speed/100);hud();
 if(audio&&audio.state==='running'){const t=audio.currentTime;engine.frequency.setTargetAtTime(38+speed*.32+Math.sin(elapsed*2.1)*5,t,.12);engineGain.gain.setTargetAtTime(.009+speed/2600,t,.14);noiseGain.gain.setTargetAtTime((onRoad?0:.012)+(!onRoad&&nearEdge?.006:0),t,.1)}
 if(damage>=100)endGame()}
@@ -73,12 +87,36 @@ function project(p){return [W/2+(p.x-camX)*scale,carY-(p.y-camY)*scale]}
 const from=Math.max(0,nearestTrackIndex-100),to=Math.min(track.length-1,nearestTrackIndex+170),left=[],right=[],center=[];
 for(let i=from;i<=to;i++){const p=track[i],prev=track[Math.max(0,i-1)],next=track[Math.min(track.length-1,i+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;left.push(project({x:p.x+nx*p.w,y:p.y+ny*p.w}));right.push(project({x:p.x-nx*p.w,y:p.y-ny*p.w}));center.push(project(p))}
 ctx.beginPath();left.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));right.slice().reverse().forEach(p=>ctx.lineTo(...p));ctx.closePath();ctx.fillStyle='#303438';ctx.fill();
-for(let i=0;i<left.length-1;i++){ctx.strokeStyle=Math.floor(i/4)%2?'#f4eee0':'#df3838';ctx.lineWidth=15*scale;for(const edge of [left,right]){ctx.beginPath();ctx.moveTo(...edge[i]);ctx.lineTo(...edge[i+1]);ctx.stroke()}}
-ctx.strokeStyle='#eee9d9';ctx.lineWidth=5*scale;ctx.setLineDash([42*scale,30*scale]);ctx.lineDashOffset=(elapsed*speed*.55);ctx.beginPath();center.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.stroke();ctx.setLineDash([]);drawGrassDetails(camX,camY,carY,scale);drawCar(W/2,carY)}
+// Wide red/cream shoulders are built from fixed track segments, not animated.
+for(let i=0;i<left.length-1;i++){
+ const idx=from+i,p=track[idx],prev=track[Math.max(0,idx-1)],next=track[Math.min(track.length-1,idx+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+ ctx.fillStyle=Math.floor(idx/3)%2?'#eee8d8':'#d93636';
+ for(const side of [-1,1]){
+  const outerA=project({x:p.x+nx*(p.w+43)*side,y:p.y+ny*(p.w+43)*side});
+  const q=track[idx+1],outerB=project({x:q.x+nx*(q.w+43)*side,y:q.y+ny*(q.w+43)*side});
+  const innerA=project({x:p.x+nx*p.w*side,y:p.y+ny*p.w*side});
+  const innerB=project({x:q.x+nx*q.w*side,y:q.y+ny*q.w*side});
+  ctx.beginPath();ctx.moveTo(...innerA);ctx.lineTo(...outerA);ctx.lineTo(...outerB);ctx.lineTo(...innerB);ctx.closePath();ctx.fill();
+ }
+}
+// Centerline dashes are fixed to track indices, so they move with the world.
+ctx.strokeStyle='#eee9d9';ctx.lineWidth=5*scale;
+for(let i=0;i<center.length-1;i++){const idx=from+i;if(idx%10<4){ctx.beginPath();ctx.moveTo(...center[i]);ctx.lineTo(...center[i+1]);ctx.stroke()}}
+drawTrees(camX,camY,carY,scale);drawGrassDetails(camX,camY,carY,scale);drawCar(W/2,carY)}
+function drawTrees(cx,cy,carY,s){
+ for(const tree of trees){const dx=tree.x-cx,dy=tree.y-cy;if(Math.abs(dx)>W/s+160||Math.abs(dy)>H/s+160)continue;
+  const x=W/2+dx*s,y=carY-dy*s,r=tree.r*s,h=tree.h*s;
+  ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(x+5*s,y+7*s,r*.9,r*.42,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#69452b';ctx.fillRect(x-5*s,y-h*.28,10*s,h*.38);
+  ctx.fillStyle='#174b2b';ctx.beginPath();ctx.arc(x,y-h*.55,r,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#2e7138';ctx.beginPath();ctx.arc(x-r*.28,y-h*.63,r*.68,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#438447';ctx.beginPath();ctx.arc(x+r*.24,y-h*.78,r*.48,0,Math.PI*2);ctx.fill();
+ }
+}
 function drawGrassDetails(cx,cy,carY,s){for(let i=0;i<100;i++){let wx=(i*173%2200)-1100,wy=cy+((i*257+Math.floor(cy/100)*73)%2200)-1100,x=W/2+(wx-cx)*s,y=carY-(wy-cy)*s;if(x<0||x>W||y<0||y>H)continue;ctx.fillStyle=i%3?'#b8d28a55':'#d6df9a66';ctx.fillRect(x,y,2*s,5*s)}}
 function drawCar(x,y){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(.9,.9);ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(2,7,18,31,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#111';for(const yy of [-19,12]){ctx.fillRect(-16,yy,6,16);ctx.fillRect(10,yy,6,16)}ctx.fillStyle='#c9d6d5';ctx.beginPath();ctx.moveTo(0,-34);ctx.quadraticCurveTo(15,-28,14,-12);ctx.lineTo(13,21);ctx.quadraticCurveTo(0,31,-13,21);ctx.lineTo(-14,-12);ctx.quadraticCurveTo(-14,-28,0,-34);ctx.fill();ctx.fillStyle='#d52d32';ctx.fillRect(-10,-26,20,49);ctx.fillStyle='#172c3a';ctx.fillRect(-8,-14,16,16);ctx.fillStyle='#fff';ctx.fillRect(-9,-29,5,3);ctx.fillRect(4,-29,5,3);ctx.restore()}
 function loop(now){if(state!=='playing')return;const dt=Math.min(.04,(now-last)/1000||.016);last=now;update(dt);draw();if(state==='playing')raf=requestAnimationFrame(loop)}
-function endGame(){state='over';stopAudio();cancelAnimationFrame(raf);$('hud').classList.add('hidden');$('result').textContent=`Sträcka: ${Math.floor(dist)} m · Poäng: ${Math.floor(score)} · Hastighet: ${Math.round(speed*30/225)} km/h`;$('over').classList.remove('hidden')}
+function endGame(reason='damage'){state='over';stopAudio();cancelAnimationFrame(raf);$('hud').classList.add('hidden');$('result').textContent=reason==='tree'?'Du krockade med ett träd! Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score):'Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score)+' · Hastighet: '+Math.round(speed*30/225)+' km/h';$('over').classList.remove('hidden')}
 canvas.addEventListener('pointerdown',e=>{if(state!=='playing')return;steerActive=true;pointerX=e.clientX;pointerY=e.clientY;canvas.setPointerCapture(e.pointerId);pointerDirection()});canvas.addEventListener('pointermove',e=>{if(steerActive){pointerX=e.clientX;pointerY=e.clientY;pointerDirection()}});function release(){steerActive=false}canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
 $('start').onclick=begin;$('retry').onclick=begin;$('instructionsBtn').onclick=()=>{$('menu').classList.add('hidden');$('instructions').classList.remove('hidden')};$('back').onclick=()=>{$('instructions').classList.add('hidden');$('menu').classList.remove('hidden')};$('home').onclick=()=>{stopAudio();$('over').classList.add('hidden');$('menu').classList.remove('hidden');state='menu'};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(state==='playing'&&audio?.state==='suspended')audio.resume()});draw();
