@@ -14,7 +14,7 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 <canvas id="game"></canvas>
 <div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
 <div id="countdown" class="hidden"></div>
-<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.9</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
+<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.10</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
 <div id="instructions" class="overlay hidden"><div class="panel"><h1 style="font-size:34px">Kontroll</h1><p>Håll fingret framför bilen i önskad körriktning. Bilen följer fingrets riktning och rör sig alltid framåt. Asfalt bygger fart, vägkanten sänker farten och gräs sänker farten snabbare samt ger skada. 100 % skada avslutar spelet.</p><button id="back" class="primary">TILLBAKA</button></div></div>
 <div id="over" class="overlay hidden"><div class="panel"><h1>Game over</h1><p id="result"></p><button id="retry" class="primary">KÖR IGEN</button><button id="home" class="secondary">HUVUDMENY</button></div></div>
 <script>
@@ -22,7 +22,7 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
 let W,H,dpr,state='menu',raf=0,last=0,elapsed=0,dist=0,score=0,damage=0,speed=225;
 let px=0,py=0,angle=0,targetAngle=0,steerActive=false,pointerX=0,pointerY=0;
-let audio=null,musicTimer=null,engine=null,engineGain=null,noiseGain=null;
+let audio=null,musicTimer=null,musicMaster=null,engine=null,engineGain=null,noiseGain=null;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const roadHalf=190,carScreenY=.73;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
@@ -63,7 +63,24 @@ buildTrees();
 function nearestRoad(x,y){let best=Infinity,bestPoint=null,bestIndex=nearestTrackIndex;const lo=Math.max(0,nearestTrackIndex-120),hi=Math.min(track.length-2,nearestTrackIndex+260);
  for(let i=lo;i<=hi;i++){const a=track[i],b=track[i+1],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy),0,1),qx=a.x+dx*t,qy=a.y+dy*t,dd=(x-qx)**2+(y-qy)**2;if(dd<best){best=dd;bestPoint={x:qx,y:qy,w:lerp(a.w,b.w,t),distance:Math.sqrt(dd)};bestIndex=i}}
  nearestTrackIndex=bestIndex;return bestPoint;}
-function audioStart(){if(audio)return;try{audio=new(window.AudioContext||window.webkitAudioContext)();const master=audio.createGain();master.gain.value=.16;master.connect(audio.destination);engine=audio.createOscillator();engine.type='sawtooth';engineGain=audio.createGain();engineGain.gain.value=.0001;engine.connect(engineGain);engineGain.connect(master);engine.start();const b=audio.createBuffer(1,audio.sampleRate,audio.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const n=audio.createBufferSource();n.buffer=b;n.loop=true;const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=420;noiseGain=audio.createGain();noiseGain.gain.value=.0001;n.connect(f);f.connect(noiseGain);noiseGain.connect(master);n.start();const notes=[82.4,110,146.8,123.5,98,164.8,110,138.6,92.5,146.8,123.5,174.6];let i=0;musicTimer=setInterval(()=>{if(!audio||audio.state!=='running')return;const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type=i%4===0?'sine':'triangle';o.frequency.value=notes[i++%notes.length]*(0.96+Math.random()*.08);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.032,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.22+Math.random()*.18);o.connect(g);g.connect(master);o.start(t);o.stop(t+.45);if(i%3===0){const bass=audio.createOscillator(),bg=audio.createGain();bass.type='sine';bass.frequency.value=55+Math.random()*28;bg.gain.setValueAtTime(.0001,t);bg.gain.exponentialRampToValueAtTime(.045,t+.015);bg.gain.exponentialRampToValueAtTime(.0001,t+.16);bass.connect(bg);bg.connect(master);bass.start(t);bass.stop(t+.18)}},230)}catch(e){audio=null}}
+function audioStart(){
+ try{
+  if(!audio){
+   audio=new(window.AudioContext||window.webkitAudioContext)();
+   musicMaster=audio.createGain();musicMaster.gain.value=.16;musicMaster.connect(audio.destination);
+   engine=audio.createOscillator();engine.type='sawtooth';engineGain=audio.createGain();engineGain.gain.value=.0001;engine.connect(engineGain);engineGain.connect(musicMaster);engine.start();
+   const b=audio.createBuffer(1,audio.sampleRate,audio.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+   const n=audio.createBufferSource();n.buffer=b;n.loop=true;const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=420;noiseGain=audio.createGain();noiseGain.gain.value=.0001;n.connect(f);f.connect(noiseGain);noiseGain.connect(musicMaster);n.start();
+  }
+  if(musicTimer)clearInterval(musicTimer);
+  const notes=[82.4,110,146.8,123.5,98,164.8,110,138.6,92.5,146.8,123.5,174.6];let i=0;
+  musicTimer=setInterval(()=>{
+   if(!audio||audio.state!=='running')return;
+   const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type=i%4===0?'sine':'triangle';o.frequency.value=notes[i++%notes.length]*(0.96+Math.random()*.08);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.032,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.22+Math.random()*.18);o.connect(g);g.connect(musicMaster);o.start(t);o.stop(t+.45);
+   if(i%3===0){const bass=audio.createOscillator(),bg=audio.createGain();bass.type='sine';bass.frequency.value=55+Math.random()*28;bg.gain.setValueAtTime(.0001,t);bg.gain.exponentialRampToValueAtTime(.045,t+.015);bg.gain.exponentialRampToValueAtTime(.0001,t+.16);bass.connect(bg);bg.connect(musicMaster);bass.start(t);bass.stop(t+.18)}
+  },230);
+ }catch(e){if(musicTimer){clearInterval(musicTimer);musicTimer=null}audio=null;musicMaster=null}
+}
 function stopAudio(){if(musicTimer){clearInterval(musicTimer);musicTimer=null}if(audio){try{engineGain.gain.setTargetAtTime(.0001,audio.currentTime,.025);noiseGain.gain.setTargetAtTime(.0001,audio.currentTime,.025);audio.suspend()}catch(e){}}}
 function tone(freq){if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.05,audio.currentTime);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.12);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.13)}
 function hud(){$('distance').textContent=Math.floor(dist)+' m';$('speed').textContent=Math.round(speed*300/2250);$('score').textContent=Math.floor(score);$('damageBar').style.width=damage+'%'}
@@ -81,7 +98,6 @@ for(const tree of trees){const dx=px-tree.x,dy=py-tree.y;if(dx*dx+dy*dy<(tree.r+
 const metres=v*dt;dist+=metres;score+=metres*(.7+speed/100);hud();
 if(audio&&audio.state==='running'){const t=audio.currentTime;engine.frequency.setTargetAtTime(38+speed*.32+Math.sin(elapsed*2.1)*5,t,.12);engineGain.gain.setTargetAtTime(.009+speed/2600,t,.14);noiseGain.gain.setTargetAtTime((onRoad?0:.012)+(!onRoad&&nearEdge?.006:0),t,.1)}
 if(damage>=100)endGame()}
-function pathWorld(y){return roadX(y)}
 function draw(){const camX=px,camY=py,carY=H*carScreenY,scale=Math.min(W/850,1.18);ctx.clearRect(0,0,W,H);const sky=ctx.createLinearGradient(0,0,W,H);sky.addColorStop(0,'#367d42');sky.addColorStop(1,'#174a2d');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
 function project(p){return [W/2+(p.x-camX)*scale,carY-(p.y-camY)*scale]}
 const from=Math.max(0,nearestTrackIndex-100),to=Math.min(track.length-1,nearestTrackIndex+170),left=[],right=[],center=[];
