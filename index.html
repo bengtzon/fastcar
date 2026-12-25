@@ -12,9 +12,9 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 #countdown{position:fixed;inset:0;display:grid;place-items:center;font-size:clamp(90px,25vw,160px);font-weight:1000;color:white;text-shadow:0 8px 30px #000;pointer-events:none}
 </style></head><body>
 <canvas id="game"></canvas>
-<div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
+<div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>VARV</small><strong id="lap">0/3</strong></div><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
 <div id="countdown" class="hidden"></div>
-<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.12</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
+<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.13</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
 <div id="instructions" class="overlay hidden"><div class="panel"><h1 style="font-size:34px">Kontroll</h1><p>Håll fingret framför bilen i önskad körriktning. Bilen följer fingrets riktning och rör sig alltid framåt. Asfalt bygger fart, vägkanten sänker farten och gräs sänker farten snabbare samt ger skada. 100 % skada avslutar spelet.</p><button id="back" class="primary">TILLBAKA</button></div></div>
 <div id="over" class="overlay hidden"><div class="panel"><h1>Game over</h1><p id="result"></p><button id="retry" class="primary">KÖR IGEN</button><button id="home" class="secondary">HUVUDMENY</button></div></div>
 <script>
@@ -33,45 +33,19 @@ let W,H,dpr,state='menu',raf=0,last=0,elapsed=0,dist=0,score=0,damage=0,speed=22
 let px=0,py=0,angle=0,targetAngle=0,steerActive=false,pointerX=0,pointerY=0;
 let audio=null,musicTimer=null,musicMaster=null,engine=null,engineGain=null,noiseGain=null;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
-const roadHalf=220,carScreenY=.73,shoulderWidth=68;
+const roadHalf=285,carScreenY=.73,innerVerge=62,outerVerge=105,totalLaps=3;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
-// Smooth continuous rally route. Heading transitions are eased; widths change gradually.
-const track=[];const TRACK_STEP=22;
-const headings=[0,Math.PI/4,Math.PI/2,3*Math.PI/4,Math.PI,-3*Math.PI/4,-Math.PI/2,-Math.PI/4];
-let trackHeading=Math.PI/2,targetHeading=Math.PI/2,turnLeft=0,trackWidth=190,targetWidth=190;
-function buildTrack(){track.length=0;let x=0,y=0,curvature=0,phase=0;
- for(let i=0;i<6500;i++){
-  if(turnLeft<=0){
-   const choices=headings.filter(h=>Math.abs(Math.atan2(Math.sin(h-trackHeading),Math.cos(h-trackHeading)))>0.42);
-   targetHeading=choices[Math.floor(Math.random()*choices.length)];
-   turnLeft=75+Math.floor(Math.random()*75);
-   targetWidth=155+Math.random()*105;
-  }
-  turnLeft--;
-  const diff=Math.atan2(Math.sin(targetHeading-trackHeading),Math.cos(targetHeading-trackHeading));
-  const eased=diff*(0.5-0.5*Math.cos(Math.PI*(1-turnLeft/150)));
-  trackHeading+=clamp(eased,-0.009,0.009);
-  x+=Math.cos(trackHeading)*TRACK_STEP;y+=Math.sin(trackHeading)*TRACK_STEP;
-  trackWidth+=(targetWidth-trackWidth)*0.012;
-  track.push({x,y,w:trackWidth});
- }
-}
-buildTrack();let nearestTrackIndex=100;
-// Trees are fixed objects in world coordinates, placed sparsely beyond both road edges.
-const trees=[];
-function buildTrees(){
- trees.length=0;let seed=73129;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
- for(let i=18;i<track.length-8;i+=5){
-  if(rnd()>.31)continue;
-  const p=track[i],a=track[i-2],b=track[i+2],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
-  const side=rnd()<.5?-1:1,offset=p.w+shoulderWidth+90+rnd()*180;
-  trees.push({x:p.x+nx*offset*side,y:p.y+ny*offset*side,r:25+rnd()*9,h:54+rnd()*28,kind:rnd()});
- }
-}
-buildTrees();
-function nearestRoad(x,y){let best=Infinity,bestPoint=null,bestIndex=nearestTrackIndex;const lo=Math.max(0,nearestTrackIndex-120),hi=Math.min(track.length-2,nearestTrackIndex+260);
- for(let i=lo;i<=hi;i++){const a=track[i],b=track[i+1],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy),0,1),qx=a.x+dx*t,qy=a.y+dy*t,dd=(x-qx)**2+(y-qy)**2;if(dd<best){best=dd;bestPoint={x:qx,y:qy,w:lerp(a.w,b.w,t),distance:Math.sqrt(dd)};bestIndex=i}}
- nearestTrackIndex=bestIndex;return bestPoint;}
+// Closed rally circuit, with rare narrowing sections and one fixed chicane.
+const track=[],TRACK_COUNT=7200;
+function wrap(i){return(i%TRACK_COUNT+TRACK_COUNT)%TRACK_COUNT}
+function pulse(i,c,h){const t=Math.abs(i-c)/h;return t>=1?0:Math.pow(1-t*t*(3-2*t),2)}
+function buildTrack(){track.length=0;const narrow=[{c:1050,h:95},{c:3050,h:110},{c:5550,h:100}];for(let i=0;i<TRACK_COUNT;i++){const t=i/TRACK_COUNT*Math.PI*2,rad=1+.045*Math.sin(3*t+.4)+.025*Math.sin(7*t+1.1);let x=9800*Math.cos(t)*rad,y=6500*Math.sin(t)*(1+.035*Math.sin(4*t));const ch=pulse(i,4050,230),wave=Math.sin((i-3820)/460*Math.PI*2)*430*ch;x+=Math.cos(t)*wave;y+=Math.sin(t)*wave;let w=285+18*Math.sin(t*2+.6)+12*Math.sin(t*5);for(const n of narrow)w-=pulse(i,n.c,n.h)*115;track.push({x,y,w:Math.max(165,w)})}}
+buildTrack();let nearestTrackIndex=100,lap=0,bestLap=null,lapStart=0;
+function nearestRoad(x,y){let best=Infinity,bestPoint=null,bestIndex=nearestTrackIndex;for(let k=-160;k<=280;k++){const i=wrap(nearestTrackIndex+k),a=track[i],b=track[wrap(i+1)],dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy||1,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/den,0,1),qx=a.x+dx*t,qy=a.y+dy*t,dd=(x-qx)**2+(y-qy)**2;if(dd<best){best=dd;bestPoint={x:qx,y:qy,w:lerp(a.w,b.w,t),distance:Math.sqrt(dd)};bestIndex=i}}nearestTrackIndex=bestIndex;return bestPoint}
+const trees=[],signs=[];
+function roadPoint(index,side,offset){const p=track[wrap(index)],a=track[wrap(index-2)],b=track[wrap(index+2)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;return{x:p.x-dy/len*offset*side,y:p.y+dx/len*offset*side}}
+function distanceFromRoad(x,y){let best=Infinity;for(let i=0;i<TRACK_COUNT;i++){const a=track[i],b=track[wrap(i+1)],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);best=Math.min(best,Math.hypot(x-a.x-dx*t,y-a.y-dy*t))}return best}
+function buildWorldObjects(){trees.length=0;signs.length=0;let seed=73129;const rnd=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);for(let i=15;i<TRACK_COUNT;i+=8){if(rnd()>.25)continue;const side=rnd()<.5?-1:1,p=track[i],offset=p.w+innerVerge+outerVerge+190+rnd()*280,q=roadPoint(i,side,offset),radius=24+rnd()*12;if(distanceFromRoad(q.x,q.y)>p.w+innerVerge+outerVerge+radius+90)trees.push({...q,r:radius,h:58+rnd()*38,kind:rnd()})}for(const item of [{i:1050,label:'NARROW'},{i:3050,label:'NARROW'},{i:3820,label:'CHICANE'},{i:5550,label:'NARROW'}])for(const side of [-1,1])signs.push({...roadPoint(item.i-100,side,track[item.i].w+innerVerge+outerVerge+105),label:item.label})}buildWorldObjects();
 function audioStart(){
  try{
   if(!audio){
@@ -92,42 +66,25 @@ function audioStart(){
 }
 function stopAudio(){if(musicTimer){clearInterval(musicTimer);musicTimer=null}if(audio){try{engineGain.gain.setTargetAtTime(.0001,audio.currentTime,.025);noiseGain.gain.setTargetAtTime(.0001,audio.currentTime,.025);audio.suspend()}catch(e){}}}
 function tone(freq){if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=freq;g.gain.setValueAtTime(.05,audio.currentTime);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.12);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.13)}
-function hud(){$('distance').textContent=Math.floor(dist)+' m';$('speed').textContent=Math.round(speed*300/2250);$('score').textContent=Math.floor(score);$('damageBar').style.width=damage+'%'}
-function reset(){elapsed=dist=score=damage=0;speed=225;nearestTrackIndex=100;const p=track[nearestTrackIndex],a=track[nearestTrackIndex-1],b=track[nearestTrackIndex+1];px=p.x;py=p.y;angle=targetAngle=Math.atan2(b.x-a.x,b.y-a.y);steerActive=false;hud()}
+function hud(){$('lap').textContent=Math.min(totalLaps,lap)+'/'+totalLaps;$('distance').textContent=Math.floor(dist)+' m';$('speed').textContent=Math.round(speed*300/2250);$('score').textContent=Math.floor(score);$('damageBar').style.width=damage+'%'}
+function reset(){elapsed=dist=score=damage=0;speed=225;lap=0;lapStart=0;nearestTrackIndex=100;const p=track[100],a=track[wrap(99)],b=track[101];px=p.x;py=p.y;angle=targetAngle=Math.atan2(b.x-a.x,b.y-a.y);steerActive=false;hud()}
 function begin(){stopAudio();audioStart();if(audio?.state==='suspended')audio.resume();reset();$('menu').classList.add('hidden');$('instructions').classList.add('hidden');$('over').classList.add('hidden');$('hud').classList.remove('hidden');state='countdown';draw();let n=3;$('countdown').textContent=n;$('countdown').classList.remove('hidden');function tick(){n--;if(n>0){$('countdown').textContent=n;tone(500)}else if(n===0){$('countdown').textContent='KÖR!';tone(850)}else{$('countdown').classList.add('hidden');state='playing';last=performance.now();raf=requestAnimationFrame(loop);return}setTimeout(tick,650)}tone(500);setTimeout(tick,650)}
 function pointerDirection(){const cx=W/2,cy=H*carScreenY,dx=pointerX-cx,dy=pointerY-cy;if(Math.hypot(dx,dy)>18)targetAngle=Math.atan2(dx,-dy)}
 function update(dt){elapsed+=dt;if(steerActive)pointerDirection();let delta=Math.atan2(Math.sin(targetAngle-angle),Math.cos(targetAngle-angle));const turnSeverity=clamp((Math.abs(delta)-Math.PI/2)/(Math.PI/2),0,1);angle+=delta*Math.min(1,dt*5.2);
 const v=speed/3.6*2.6;px+=Math.sin(angle)*v*dt;py+=Math.cos(angle)*v*dt;
-const road=nearestRoad(px,py),roadOffset=road?road.distance:Infinity,half=road?road.w:0,onRoad=roadOffset<half-13,nearEdge=roadOffset<half+28;
-if(onRoad)speed=Math.min(2250,speed+dt*48);else if(nearEdge)speed=Math.max(180,speed-dt*90);else{speed=Math.max(140,speed-dt*150);damage=Math.min(100,damage+dt*(8+speed/30))}
-if(nearEdge&&!onRoad)damage=Math.min(100,damage+dt*1.6);
+const oldIndex=nearestTrackIndex,road=nearestRoad(px,py),roadOffset=road?road.distance:Infinity,half=road?road.w:0,onRoad=roadOffset<half-13,innerEdge=roadOffset<half+innerVerge,outerEdge=roadOffset<half+innerVerge+outerVerge;
+if(oldIndex>TRACK_COUNT-180&&nearestTrackIndex<180){lap++;const lapTime=elapsed-lapStart;if(lap>1)bestLap=bestLap===null?lapTime:Math.min(bestLap,lapTime);lapStart=elapsed;if(lap>=totalLaps){endGame('finish');return}}
+if(onRoad)speed=Math.min(2250,speed+dt*48);else if(innerEdge)speed=Math.max(180,speed-dt*80);else if(outerEdge)speed=Math.max(140,speed-dt*330);else{speed=Math.max(140,speed-dt*150);damage=Math.min(100,damage+dt*(8+speed/30))}
+if(outerEdge&&!innerEdge)damage=Math.min(100,damage+dt*1.2);
 // Little or no braking below 90 degrees; progressive braking on sharper turns.
 speed=Math.max(140,speed-dt*220*turnSeverity*turnSeverity);
 for(const tree of trees){const dx=px-tree.x,dy=py-tree.y;if(dx*dx+dy*dy<(tree.r+17)*(tree.r+17)){endGame('tree');return}}
 const metres=v*dt;dist+=metres;score+=metres*(.7+speed/100);hud();
-if(audio&&audio.state==='running'){const t=audio.currentTime;engine.frequency.setTargetAtTime(38+speed*.32+Math.sin(elapsed*2.1)*5,t,.12);engineGain.gain.setTargetAtTime(.009+speed/2600,t,.14);noiseGain.gain.setTargetAtTime((onRoad?0:.012)+(!onRoad&&nearEdge?.006:0),t,.1)}
+if(audio&&audio.state==='running'){const t=audio.currentTime;engine.frequency.setTargetAtTime(38+speed*.32+Math.sin(elapsed*2.1)*5,t,.12);engineGain.gain.setTargetAtTime(.009+speed/2600,t,.14);noiseGain.gain.setTargetAtTime((onRoad?0:.012)+(!onRoad&&outerEdge?.012:0),t,.1)}
 if(damage>=100)endGame()}
-function draw(){const camX=px,camY=py,carY=H*carScreenY,scale=Math.min(W/850,1.18);ctx.clearRect(0,0,W,H);const sky=ctx.createLinearGradient(0,0,W,H);sky.addColorStop(0,'#367d42');sky.addColorStop(1,'#174a2d');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
-function project(p){return [W/2+(p.x-camX)*scale,carY-(p.y-camY)*scale]}
-const from=Math.max(0,nearestTrackIndex-150),to=Math.min(track.length-1,nearestTrackIndex+230),left=[],right=[],center=[];
-for(let i=from;i<=to;i++){const p=track[i],prev=track[Math.max(0,i-1)],next=track[Math.min(track.length-1,i+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;left.push(project({x:p.x+nx*p.w,y:p.y+ny*p.w}));right.push(project({x:p.x-nx*p.w,y:p.y-ny*p.w}));center.push(project(p))}
-ctx.beginPath();left.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));right.slice().reverse().forEach(p=>ctx.lineTo(...p));ctx.closePath();ctx.fillStyle='#303438';ctx.fill();
-// Wide red/cream shoulders are built from fixed track segments, not animated.
-for(let i=0;i<left.length-1;i++){
- const idx=from+i,p=track[idx],prev=track[Math.max(0,idx-1)],next=track[Math.min(track.length-1,idx+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
- ctx.fillStyle=Math.floor(idx/3)%2?'#eee8d8':'#d93636';
- for(const side of [-1,1]){
-  const outerA=project({x:p.x+nx*(p.w+shoulderWidth)*side,y:p.y+ny*(p.w+shoulderWidth)*side});
-  const q=track[idx+1],outerB=project({x:q.x+nx*(q.w+shoulderWidth)*side,y:q.y+ny*(q.w+shoulderWidth)*side});
-  const innerA=project({x:p.x+nx*p.w*side,y:p.y+ny*p.w*side});
-  const innerB=project({x:q.x+nx*q.w*side,y:q.y+ny*q.w*side});
-  ctx.beginPath();ctx.moveTo(...innerA);ctx.lineTo(...outerA);ctx.lineTo(...outerB);ctx.lineTo(...innerB);ctx.closePath();ctx.fill();
- }
-}
-// Centerline dashes are fixed to track indices, so they move with the world.
-ctx.strokeStyle='#eee9d9';ctx.lineWidth=5*scale;
-for(let i=0;i<center.length-1;i++){const idx=from+i;if(idx%10<4){ctx.beginPath();ctx.moveTo(...center[i]);ctx.lineTo(...center[i+1]);ctx.stroke()}}
-drawTrees(camX,camY,carY,scale);drawWorldFeatures(camX,camY,carY,scale);drawGrassDetails(camX,camY,carY,scale);drawCar(W/2,carY)}
+function draw(){const camX=px,camY=py,carY=H*carScreenY,scale=Math.min(W/850,1.18);ctx.clearRect(0,0,W,H);const sky=ctx.createLinearGradient(0,0,W,H);sky.addColorStop(0,'#367d42');sky.addColorStop(1,'#174a2d');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);function project(p){return[W/2+(p.x-camX)*scale,carY-(p.y-camY)*scale]}const ids=[];for(let k=-160;k<=250;k++)ids.push(wrap(nearestTrackIndex+k));const left=[],right=[],center=[];for(const i of ids){const p=track[i],a=track[wrap(i-1)],b=track[wrap(i+1)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;left.push(project({x:p.x+nx*p.w,y:p.y+ny*p.w}));right.push(project({x:p.x-nx*p.w,y:p.y-ny*p.w}));center.push(project(p))}ctx.beginPath();left.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));right.slice().reverse().forEach(p=>ctx.lineTo(...p));ctx.closePath();ctx.fillStyle='#303438';ctx.fill();for(let j=0;j<ids.length-1;j++){const i=ids[j],p=track[i],q=track[ids[j+1]],a=track[wrap(i-1)],b=track[wrap(i+1)],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;for(const side of [-1,1])for(const [inner,outer,color] of [[p.w,p.w+innerVerge,'#e7e1d0'],[p.w+innerVerge,p.w+innerVerge+outerVerge,'#c94b3f']]){const pts=[project({x:p.x+nx*inner*side,y:p.y+ny*inner*side}),project({x:p.x+nx*outer*side,y:p.y+ny*outer*side}),project({x:q.x+nx*outer*side,y:q.y+ny*outer*side}),project({x:q.x+nx*inner*side,y:q.y+ny*inner*side})];ctx.fillStyle=color;ctx.beginPath();pts.forEach((v,n)=>n?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fill()}}ctx.strokeStyle='#eee9d9';ctx.lineWidth=5*scale;for(let j=0;j<center.length-1;j++)if(ids[j]%10<4){ctx.beginPath();ctx.moveTo(...center[j]);ctx.lineTo(...center[j+1]);ctx.stroke()}drawFinishLine(project,scale);drawTrees(camX,camY,carY,scale);drawSigns(camX,camY,carY,scale);drawWorldFeatures(camX,camY,carY,scale);drawGrassDetails(camX,camY,carY,scale);drawCar(W/2,carY)}
+function drawFinishLine(project,scale){const p=track[0],a=track[TRACK_COUNT-1],b=track[1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;ctx.strokeStyle='#fff';ctx.lineWidth=14*scale;ctx.setLineDash([9*scale,9*scale]);ctx.beginPath();ctx.moveTo(...project({x:p.x+nx*p.w,y:p.y+ny*p.w}));ctx.lineTo(...project({x:p.x-nx*p.w,y:p.y-ny*p.w}));ctx.stroke();ctx.setLineDash([])}
+function drawSigns(cx,cy,carY,s){for(const z of signs){const dx=z.x-cx,dy=z.y-cy;if(Math.abs(dx)>W/s+200||Math.abs(dy)>H/s+200)continue;const x=W/2+dx*s,y=carY-dy*s;ctx.fillStyle='#555';ctx.fillRect(x-2*s,y-4*s,4*s,42*s);ctx.fillStyle='#f4e9ce';ctx.strokeStyle='#222';ctx.lineWidth=2*s;ctx.fillRect(x-25*s,y-31*s,50*s,29*s);ctx.strokeRect(x-25*s,y-31*s,50*s,29*s);ctx.fillStyle='#222';ctx.font='bold '+7*s+'px system-ui';ctx.textAlign='center';ctx.fillText(z.label,x,y-19*s)}}
 function drawTrees(cx,cy,carY,s){
  for(const tree of trees){const dx=tree.x-cx,dy=tree.y-cy;if(Math.abs(dx)>W/s+160||Math.abs(dy)>H/s+160)continue;
   const x=W/2+dx*s,y=carY-dy*s,r=tree.r*s,h=tree.h*s;
@@ -141,8 +98,8 @@ function drawWorldFeatures(cx,cy,carY,s){
  const zones=[{from:0,to:850,accent:'#8da85b',type:'forest'},{from:850,to:1650,accent:'#b5b69a',type:'alpine'},{from:1650,to:2500,accent:'#b6a36c',type:'city'},{from:2500,to:3350,accent:'#c5a36d',type:'coast'},{from:3350,to:4250,accent:'#d2b878',type:'desert'},{from:4250,to:5200,accent:'#9cae75',type:'city'},{from:5200,to:6500,accent:'#9ca57c',type:'highland'}];
  const zone=zones.find(z=>nearestTrackIndex>=z.from&&nearestTrackIndex<z.to)||zones[0];
  ctx.save();ctx.globalAlpha=.13;ctx.fillStyle=zone.accent;ctx.fillRect(0,0,W,H);ctx.restore();
- const landmarks=[{i:2050,label:'PARIS · FRANCE',kind:'eiffel'},{i:2920,label:'PISA · ITALY',kind:'tower'},{i:3720,label:'GIZA · EGYPT',kind:'pyramid'},{i:4550,label:'TOKYO · JAPAN',kind:'pagoda'},{i:5650,label:'LONDON · UK',kind:'clock'}];
- for(const lm of landmarks){if(Math.abs(lm.i-nearestTrackIndex)>75)continue;const p=track[lm.i],a=track[lm.i-1],b=track[lm.i+1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len,off=p.w+shoulderWidth+360,x=W/2+(p.x+nx*off-cx)*s,y=carY-(p.y+ny*off-cy)*s;
+ const landmarks=[{i:1550,label:'PARIS · FRANCE',kind:'eiffel'},{i:2650,label:'PISA · ITALY',kind:'tower'},{i:3500,label:'GIZA · EGYPT',kind:'pyramid'},{i:4850,label:'TOKYO · JAPAN',kind:'pagoda'},{i:6250,label:'LONDON · UK',kind:'clock'}];
+ for(const lm of landmarks){if(Math.abs(lm.i-nearestTrackIndex)>75)continue;const p=track[lm.i],a=track[lm.i-1],b=track[lm.i+1],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len,off=p.w+innerVerge+outerVerge+1450,x=W/2+(p.x+nx*off-cx)*s,y=carY-(p.y+ny*off-cy)*s;
  ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle='#263b32';
  if(lm.kind==='eiffel'){ctx.fillStyle='#59635c';ctx.beginPath();ctx.moveTo(0,-125);ctx.lineTo(-38,0);ctx.lineTo(38,0);ctx.closePath();ctx.fill();ctx.fillRect(-24,-62,48,5);ctx.fillRect(-15,-91,30,4)}
  if(lm.kind==='tower'){ctx.fillStyle='#e7d8b7';ctx.fillRect(-13,-90,26,90);for(let yy=-80;yy<0;yy+=17)ctx.fillRect(-17,yy,34,4)}
@@ -157,7 +114,7 @@ function drawWorldFeatures(cx,cy,carY,s){
 function drawGrassDetails(cx,cy,carY,s){for(let i=0;i<100;i++){let wx=(i*173%2200)-1100,wy=cy+((i*257+Math.floor(cy/100)*73)%2200)-1100,x=W/2+(wx-cx)*s,y=carY-(wy-cy)*s;if(x<0||x>W||y<0||y>H)continue;ctx.fillStyle=i%3?'#b8d28a55':'#d6df9a66';ctx.fillRect(x,y,2*s,5*s)}}
 function drawCar(x,y){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(.9,.9);ctx.fillStyle='#0009';ctx.beginPath();ctx.ellipse(2,7,18,31,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#111';for(const yy of [-19,12]){ctx.fillRect(-16,yy,6,16);ctx.fillRect(10,yy,6,16)}ctx.fillStyle='#c9d6d5';ctx.beginPath();ctx.moveTo(0,-34);ctx.quadraticCurveTo(15,-28,14,-12);ctx.lineTo(13,21);ctx.quadraticCurveTo(0,31,-13,21);ctx.lineTo(-14,-12);ctx.quadraticCurveTo(-14,-28,0,-34);ctx.fill();ctx.fillStyle='#d52d32';ctx.fillRect(-10,-26,20,49);ctx.fillStyle='#172c3a';ctx.fillRect(-8,-14,16,16);ctx.fillStyle='#fff';ctx.fillRect(-9,-29,5,3);ctx.fillRect(4,-29,5,3);ctx.restore()}
 function loop(now){if(state!=='playing')return;const dt=Math.min(.04,(now-last)/1000||.016);last=now;update(dt);draw();if(state==='playing')raf=requestAnimationFrame(loop)}
-function endGame(reason='damage'){state='over';stopAudio();cancelAnimationFrame(raf);$('hud').classList.add('hidden');$('result').textContent=reason==='tree'?'Du krockade med ett träd! Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score):'Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score)+' · Hastighet: '+Math.round(speed*30/225)+' km/h';$('over').classList.remove('hidden')}
+function endGame(reason='damage'){state='over';stopAudio();cancelAnimationFrame(raf);$('hud').classList.add('hidden');$('result').textContent=reason==='tree'?'Du krockade med ett träd! Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score):reason==='finish'?'MÅL! '+totalLaps+' varv · Bästa varv: '+(bestLap===null?'—':bestLap.toFixed(1)+' s')+' · Poäng: '+Math.floor(score):'Sträcka: '+Math.floor(dist)+' m · Poäng: '+Math.floor(score)+' · Hastighet: '+Math.round(speed*30/225)+' km/h';$('over').classList.remove('hidden')}
 canvas.addEventListener('pointerdown',e=>{if(state!=='playing')return;steerActive=true;pointerX=e.clientX;pointerY=e.clientY;canvas.setPointerCapture(e.pointerId);pointerDirection()});canvas.addEventListener('pointermove',e=>{if(steerActive){pointerX=e.clientX;pointerY=e.clientY;pointerDirection()}});function release(){steerActive=false}canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);
 $('start').onclick=begin;$('retry').onclick=begin;$('instructionsBtn').onclick=()=>{$('menu').classList.add('hidden');$('instructions').classList.remove('hidden')};$('back').onclick=()=>{$('instructions').classList.add('hidden');$('menu').classList.remove('hidden')};$('home').onclick=()=>{stopAudio();$('over').classList.add('hidden');$('menu').classList.remove('hidden');state='menu'};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(state==='playing'&&audio?.state==='suspended')audio.resume()});draw();
