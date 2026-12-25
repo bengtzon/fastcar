@@ -117,8 +117,8 @@ for(let i=0;i<left.length-1;i++){
  const idx=from+i,p=track[idx],prev=track[Math.max(0,idx-1)],next=track[Math.min(track.length-1,idx+1)],dx=next.x-prev.x,dy=next.y-prev.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
  ctx.fillStyle=Math.floor(idx/3)%2?'#eee8d8':'#d93636';
  for(const side of [-1,1]){
-  const outerA=project({x:p.x+nx*(p.w+shoulderWidth)*side,y:p.y+ny*(p.w+43)*side});
-  const q=track[idx+1],outerB=project({x:q.x+nx*(q.w+shoulderWidth)*side,y:q.y+ny*(q.w+43)*side});
+  const outerA=project({x:p.x+nx*(p.w+shoulderWidth)*side,y:p.y+ny*(p.w+shoulderWidth)*side});
+  const q=track[idx+1],outerB=project({x:q.x+nx*(q.w+shoulderWidth)*side,y:q.y+ny*(q.w+shoulderWidth)*side});
   const innerA=project({x:p.x+nx*p.w*side,y:p.y+ny*p.w*side});
   const innerB=project({x:q.x+nx*q.w*side,y:q.y+ny*q.w*side});
   ctx.beginPath();ctx.moveTo(...innerA);ctx.lineTo(...outerA);ctx.lineTo(...outerB);ctx.lineTo(...innerB);ctx.closePath();ctx.fill();
