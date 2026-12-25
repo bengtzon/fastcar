@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#10251b"><title>Rally Run</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#174c30;font-family:system-ui,sans-serif;touch-action:none}canvas{display:block;width:100vw;height:100dvh}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#174c30;font-family:system-ui,sans-serif;touch-action:none}canvas{display:block;width:100vw;height:100dvh}
 .overlay{position:fixed;inset:0;display:grid;place-items:center;padding:22px;background:#0009}.hidden{display:none!important}.panel{width:min(440px,100%);padding:26px 24px;border:1px solid #ffffff2b;border-radius:22px;background:#09130fee;text-align:center;color:#fff}
 h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:uppercase}p{color:#c1cec2;line-height:1.5;font-size:14px}button{width:100%;border:0;border-radius:13px;padding:14px;margin-top:10px;font:800 15px system-ui}.primary{background:#b7ef45;color:#152313}.secondary{background:#ffffff18;color:white;border:1px solid #ffffff24}
 .hud{position:fixed;inset:0;pointer-events:none;color:white;padding:env(safe-area-inset-top) 14px 14px;text-shadow:0 2px 4px #000}.hudtop{display:flex;justify-content:space-between;gap:8px}.metric{background:#07120ddd;border:1px solid #ffffff22;border-radius:11px;padding:7px 10px;min-width:80px}.metric small{display:block;color:#aab8aa;font-size:9px;letter-spacing:1px;font-weight:800}.metric strong{font-size:19px;font-variant-numeric:tabular-nums}
@@ -14,12 +14,21 @@ h1{margin:0;font-size:clamp(38px,10vw,54px);font-style:italic;text-transform:upp
 <canvas id="game"></canvas>
 <div id="hud" class="hud hidden"><div class="hudtop"><div class="metric"><small>DISTANS</small><strong id="distance">0 m</strong></div><div class="metric"><small>HASTIGHET</small><strong id="speed">0</strong><small>KM/H</small></div><div class="metric"><small>POÄNG</small><strong id="score">0</strong></div></div><div class="damagebox"><div id="damageBar"></div></div></div>
 <div id="countdown" class="hidden"></div>
-<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.10</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
+<div id="menu" class="overlay"><div class="panel"><h1>Rally Run</h1><div style="color:#b7ef45;font-size:12px;font-weight:800;letter-spacing:2px;margin-top:5px">VERSION 0.11</div><p>Håll fingret i den riktning bilen ska köra. Bilen svänger fritt 360° och kör alltid framåt. Kameran följer bilen genom landskapet.</p><button id="start" class="primary">STARTA SPELET</button><button id="instructionsBtn" class="secondary">INSTRUKTIONER</button></div></div>
 <div id="instructions" class="overlay hidden"><div class="panel"><h1 style="font-size:34px">Kontroll</h1><p>Håll fingret framför bilen i önskad körriktning. Bilen följer fingrets riktning och rör sig alltid framåt. Asfalt bygger fart, vägkanten sänker farten och gräs sänker farten snabbare samt ger skada. 100 % skada avslutar spelet.</p><button id="back" class="primary">TILLBAKA</button></div></div>
 <div id="over" class="overlay hidden"><div class="panel"><h1>Game over</h1><p id="result"></p><button id="retry" class="primary">KÖR IGEN</button><button id="home" class="secondary">HUVUDMENY</button></div></div>
 <script>
 (()=>{'use strict';
 const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
+// Prevent browser text selection, callouts, context menus, drag, and clipboard shortcuts
+// from interrupting touch/keyboard gameplay (Chrome, Safari, desktop and mobile).
+for(const eventName of ['contextmenu','copy','cut','paste','selectstart','dragstart']){
+ document.addEventListener(eventName,e=>e.preventDefault(),{capture:true});
+}
+document.addEventListener('keydown',e=>{
+ const mod=e.ctrlKey||e.metaKey;
+ if(mod&&['a','c','v','x'].includes(e.key.toLowerCase()))e.preventDefault();
+},{capture:true});
 let W,H,dpr,state='menu',raf=0,last=0,elapsed=0,dist=0,score=0,damage=0,speed=225;
 let px=0,py=0,angle=0,targetAngle=0,steerActive=false,pointerX=0,pointerY=0;
 let audio=null,musicTimer=null,musicMaster=null,engine=null,engineGain=null,noiseGain=null;
